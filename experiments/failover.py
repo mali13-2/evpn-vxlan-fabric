@@ -49,6 +49,7 @@ SRC = TENANT["hosts"][0]
 DST = next(h for h in TENANT["hosts"] if h["leaf"] != SRC["leaf"])
 DST_IP = DST["ip"].split("/")[0]
 SRC_LEAF = BY_NAME[SRC["leaf"]]
+DST_LEAF = BY_NAME[DST["leaf"]]
 
 
 def container(node):
