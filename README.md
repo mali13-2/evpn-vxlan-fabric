@@ -1,53 +1,56 @@
-# Automated EVPN-VXLAN Data Center Fabric
+# AI-Assisted EVPN-VXLAN Data Center Fabric
 
-IT 475 / IT 377 individual project, Illinois State University.
+![CI](https://github.com/mali13-2/evpn-vxlan-fabric/actions/workflows/ci.yml/badge.svg)
 
-A leaf-spine data center network built with containerlab and FRRouting, deployed from code, and tested automatically.
+IT 475 / IT 377 individual project, Illinois State University: *VXLAN in modern cloud and AI data centers*.
 
-## Status
-- [x] Lab environment (GitHub Codespaces + containerlab)
-- [x] Lab 00: two-router eBGP test
-- [x] eBGP underlay (2 spines, 4 leaves) with ECMP
-- [x] EVPN-VXLAN overlay with isolated tenants (ai, web)
-- [x] Python intent-based config generator
-- [x] Automated tests (pytest)
-- [ ] Failover experiments (link vs. silent failure, BFD off vs. on)
-- [ ] Spanning tree baseline for comparison
-- [ ] Telemetry collector + chaos engine (labeled failure dataset)
-- [ ] AI failure detection and localization
-- [ ] CI pipeline (GitHub Actions)
+A leaf-spine data center network built from code, verified automatically, measured
+under failure, and operated with AI: an ML model that diagnoses failures, and an
+LLM copilot whose changes must pass policy guardrails and a digital twin.
 
-## Run the fabric
-Open this repository in GitHub Codespaces, then:
+| Layer | What it does |
+|---|---|
+| Fabric | 2 spines, 4 leaves (FRRouting), eBGP underlay with ECMP, EVPN-VXLAN overlay, BFD |
+| Tenants | `ai` (VNI 10100) and `web` (VNI 10200), same subnet on purpose, fully isolated |
+| Intent as code | `fabric/intent.yml` -> `fabric/generate.py` -> every config + topology |
+| Verification | 46 live tests (`tests/test_fabric.py`) + offline tests and CI (`tests/unit`) |
+| Experiments | Failover: link vs. silent failure, BFD off vs. on; classic STP baseline |
+| AIOps | Telemetry collector, chaos engine, ML failure detection + localization, live detector |
+| LLM copilot | Plain-English change -> Gemini -> 6 policy guardrails -> digital twin -> apply |
 
+## Run it (GitHub Codespaces)
 ```bash
 pip install -r requirements.txt
 python fabric/generate.py
 sudo containerlab deploy -t fabric/build/dc1.clab.yml
+pytest -v
 ```
 
-`fabric/intent.yml` is the single source of truth. `generate.py` turns it into
-every router configuration and the containerlab topology, so the whole network
-can be rebuilt from one file.
-
-## Failover experiment
+## Experiments
 ```bash
-python experiments/failover.py --runs 5
-python experiments/plot_failover.py
+python experiments/failover.py --runs 5            # link / silent failure, BFD off / on
+sudo containerlab deploy -t labs/stp-baseline/stp.clab.yml
+python experiments/stp_baseline.py --runs 3         # same cable cut on a classic STP network
+python experiments/plot_failover.py && python experiments/plot_compare.py
+python experiments/trace_failure.py --failure silent --bfd on   # millisecond timeline
 ```
-Results are saved in `results/failover.csv` and `results/failover.png`.
 
 ## AI failure detection
 ```bash
-python -m netops.chaos --episodes 60   # inject labeled failures, collect telemetry
-python -m netops.train                 # train + evaluate (held-out episodes)
-python -m netops.detect                # live AI detector
+python -m netops.chaos --episodes 40   # inject labeled failures while collecting telemetry
+python -m netops.train                 # train + evaluate on held-out episodes
+python -m netops.detect                # live detector
 ```
 
-## Test it
+## LLM copilot with guardrails and digital twin
 ```bash
-pytest -v
+read -s GEMINI_API_KEY && export GEMINI_API_KEY
+python -m netops.copilot "add a tenant called storage with hosts on leaf2 and leaf3"
+python -m netops.copilot --benchmark   # 10 safe + unsafe requests, scored
 ```
-The tests read `intent.yml` and check that the live network matches it: BGP
-sessions, ECMP across all spines, EVPN VNIs, same-tenant reachability, and
-cross-tenant isolation.
+
+## Lessons learned while validating the measurements
+1. `docker pause` freezes processes but not kernel forwarding, so it simulates nothing.
+2. A policy-routing blackhole blocked BGP but not BFD packets, so BFD looked useless.
+3. ECMP hashes each flow separately: always find the path of the flow you measure.
+4. Failure injection must be atomic: silencing interfaces one by one hid the outage.

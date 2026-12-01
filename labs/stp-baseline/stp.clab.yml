@@ -1,0 +1,56 @@
+# Baseline for comparison: the CLASSIC campus design from the IT 377 lectures.
+# Three Layer-2 switches in a triangle running Spanning Tree (IEEE 802.1D,
+# Linux kernel implementation, default timers: hello 2 s, max age 20 s,
+# forward delay 15 s). sw1 has the best priority, so it is the root bridge,
+# and STP blocks one port on the sw2-sw3 link to break the loop.
+#
+#          h1
+#          |
+#         sw1 (root)
+#        /    \
+#      sw2 ---- sw3        (one end of sw2-sw3 is BLOCKED by STP)
+#       |
+#       h2
+name: stp
+
+topology:
+  defaults:
+    kind: linux
+    image: quay.io/frrouting/frr:10.2.1
+
+  nodes:
+    sw1:
+      exec:
+        - ip link add br0 type bridge stp_state 1 priority 4096 hello_time 200 max_age 2000 forward_delay 1500
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth3 master br0
+        - ip link set br0 up
+    sw2:
+      exec:
+        - ip link add br0 type bridge stp_state 1 priority 8192 hello_time 200 max_age 2000 forward_delay 1500
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth3 master br0
+        - ip link set br0 up
+    sw3:
+      exec:
+        - ip link add br0 type bridge stp_state 1 priority 12288 hello_time 200 max_age 2000 forward_delay 1500
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set br0 up
+    h1:
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.99.0.1/24 dev eth1
+    h2:
+      image: ghcr.io/hellt/network-multitool
+      exec:
+        - ip addr add 10.99.0.2/24 dev eth1
+
+  links:
+    - endpoints: ["sw1:eth1", "sw2:eth1"]
+    - endpoints: ["sw1:eth2", "sw3:eth1"]
+    - endpoints: ["sw2:eth2", "sw3:eth2"]
+    - endpoints: ["sw1:eth3", "h1:eth1"]
+    - endpoints: ["sw2:eth3", "h2:eth1"]

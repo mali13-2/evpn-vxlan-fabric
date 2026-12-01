@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import failover as fx  # noqa: E402  (reuses the experiment's helpers)
 
-DST_LEAF = fx.BY_NAME[fx.DST["leaf"]]
+DST_LEAF = fx.DST_LEAF
 WATCH = [fx.SRC_LEAF, DST_LEAF]
 
 

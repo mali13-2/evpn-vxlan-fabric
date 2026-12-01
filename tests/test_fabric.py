@@ -5,16 +5,20 @@ the running network matches the intended design (intent-based verification).
 
 Run with the lab deployed:
     pytest -v
+    INTENT_FILE=path/to/other.yml pytest -v     # verify another lab (e.g. the twin)
 """
 import itertools
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-INTENT = yaml.safe_load((Path(__file__).parent.parent / "fabric" / "intent.yml").read_text())
+# INTENT_FILE lets the same tests verify a digital twin built from a candidate intent
+INTENT_FILE = os.environ.get("INTENT_FILE", str(Path(__file__).parent.parent / "fabric" / "intent.yml"))
+INTENT = yaml.safe_load(Path(INTENT_FILE).read_text())
 LAB = INTENT["fabric"]["name"]
 SPINES = INTENT["spines"]
 LEAVES = INTENT["leaves"]

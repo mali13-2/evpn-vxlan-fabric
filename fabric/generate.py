@@ -2,11 +2,13 @@
 """Generate the full fabric (topology + every router config) from intent.yml.
 
 Usage:
-    python fabric/generate.py
+    python fabric/generate.py                                  # production
+    python fabric/generate.py --intent X.yml --out some/dir    # e.g. a digital twin
 
-Output goes to fabric/build/: one containerlab topology file plus a folder
+Output goes to fabric/build/ by default: one containerlab topology file plus a folder
 per router holding its frr.conf, vtysh.conf and daemons file.
 """
+import argparse
 import ipaddress
 from pathlib import Path
 
@@ -95,25 +97,33 @@ def build_model(intent):
     return list(nodes.values()), cables, hosts
 
 
-def main():
-    intent = load_intent(HERE / "intent.yml")
+def render(intent, out_dir):
+    """Write every config + the topology for `intent` into out_dir; returns the topology path."""
     nodes, cables, hosts = build_model(intent)
-
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       trim_blocks=True, lstrip_blocks=True,
                       undefined=StrictUndefined, keep_trailing_newline=True)
-
+    out_dir = Path(out_dir)
     for n in nodes:
-        out = BUILD / n["name"]
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "frr.conf").write_text(env.get_template("frr.conf.j2").render(**n))
-        (out / "daemons").write_text(env.get_template("daemons.j2").render())
-        (out / "vtysh.conf").write_text(env.get_template("vtysh.conf.j2").render())
-
-    topo = BUILD / f"{intent['fabric']['name']}.clab.yml"
+        d = out_dir / n["name"]
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "frr.conf").write_text(env.get_template("frr.conf.j2").render(**n))
+        (d / "daemons").write_text(env.get_template("daemons.j2").render())
+        (d / "vtysh.conf").write_text(env.get_template("vtysh.conf.j2").render())
+    topo = out_dir / f"{intent['fabric']['name']}.clab.yml"
     topo.write_text(env.get_template("topology.clab.yml.j2").render(
         fabric=intent["fabric"], nodes=nodes, hosts=hosts, cables=cables))
+    return topo
 
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--intent", default=str(HERE / "intent.yml"))
+    ap.add_argument("--out", default=str(BUILD))
+    args = ap.parse_args()
+    intent = load_intent(Path(args.intent))
+    nodes, cables, hosts = build_model(intent)
+    topo = render(intent, args.out)
     print(f"Generated {len(nodes)} routers, {len(hosts)} hosts, {len(cables)} links -> {topo}")
     for n in nodes:
         vnis = ", ".join(f"{v['tenant']}={v['vni']}" for v in n["vnis"]) or "-"
