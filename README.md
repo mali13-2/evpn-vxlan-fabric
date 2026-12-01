@@ -13,6 +13,8 @@ A leaf-spine data center network built with containerlab and FRRouting, deployed
 - [x] Automated tests (pytest)
 - [ ] Failover experiments (link vs. silent failure, BFD off vs. on)
 - [ ] Spanning tree baseline for comparison
+- [ ] Telemetry collector + chaos engine (labeled failure dataset)
+- [ ] AI failure detection and localization
 - [ ] CI pipeline (GitHub Actions)
 
 ## Run the fabric
@@ -34,6 +36,13 @@ python experiments/failover.py --runs 5
 python experiments/plot_failover.py
 ```
 Results are saved in `results/failover.csv` and `results/failover.png`.
+
+## AI failure detection
+```bash
+python -m netops.chaos --episodes 60   # inject labeled failures, collect telemetry
+python -m netops.train                 # train + evaluate (held-out episodes)
+python -m netops.detect                # live AI detector
+```
 
 ## Test it
 ```bash

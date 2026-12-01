@@ -7,11 +7,17 @@ and lost packets x 10 ms = outage time.
 
 Scenarios (each run with BFD off and BFD on):
   link    - a leaf-to-spine cable is cut (the interface goes down)
-  silent  - a spine silently stops forwarding and sending packets while its
-            links stay up (a "gray failure", e.g. a hung switch ASIC). This is
-            the hard case: neighbors only notice when keepalives stop arriving.
-            Implemented with a policy-routing blackhole on the spine, because
-            "docker pause" freezes processes but NOT kernel packet forwarding.
+  silent  - a spine silently stops sending packets while its links stay up
+            (a "gray failure", e.g. a hung switch ASIC). This is the hard case:
+            neighbors only notice when keepalives stop arriving.
+
+How the silent failure is simulated (lessons learned, see trace_failure.py):
+  - "docker pause" freezes processes but NOT kernel forwarding -> no failure at all
+  - a policy-routing blackhole stopped BGP keepalives but NOT BFD packets, so
+    BFD stayed "up" and recovery waited for the 9 s BGP hold timer
+  - final method: tc netem drops 100% of packets leaving every spine interface,
+    so the spine sends nothing (forwarded traffic, BGP, BFD) yet links stay up.
+    All interfaces are silenced in a single command so the failure is instant.
 
 Usage (lab deployed):
     python experiments/failover.py --runs 5
@@ -94,46 +100,68 @@ def wait_healthy(bfd, timeout=120):
     raise SystemExit("fabric did not recover in time - check it with: pytest -v")
 
 
-def tx_packets(ifname):
-    return int(dexec(SRC_LEAF["name"], "cat", f"/sys/class/net/{ifname}/statistics/tx_packets").stdout)
+def uplink_tx(leaf):
+    names = [l["ifname"] for l in leaf["links"]]
+    paths = " ".join(f"/sys/class/net/{i}/statistics/tx_packets" for i in names)
+    values = dexec(leaf["name"], "sh", "-c", f"cat {paths}").stdout.split()
+    return dict(zip(names, map(int, values)))
 
 
-def active_uplink():
-    """Find which spine uplink the test traffic is actually using right now."""
-    before = {l["ifname"]: tx_packets(l["ifname"]) for l in SRC_LEAF["links"]}
-    dexec(SRC["name"], "ping", "-q", "-c", "200", "-i", str(INTERVAL), DST_IP, check=False)
-    delta = {i: tx_packets(i) - b for i, b in before.items()}
-    ifname = max(delta, key=delta.get)
-    return next(l for l in SRC_LEAF["links"] if l["ifname"] == ifname)
+def flow_path(leaf):
+    """Which uplink of `leaf` carries the RUNNING test flow (from 0.5 s of counters).
+
+    Must be measured on the same ping process that is used for the test: ECMP
+    hashes every flow separately, and a new ping process is a new flow that may
+    take the other spine (lesson learned from trace_failure.py).
+    """
+    before = uplink_tx(leaf)
+    time.sleep(0.5)
+    after = uplink_tx(leaf)
+    ifname = max(after, key=lambda i: after[i] - before[i])
+    return next(l for l in leaf["links"] if l["ifname"] == ifname)
 
 
 def silent_failure(spine):
-    """Spine keeps links up but drops every packet it would forward or send."""
-    dexec(spine, "ip", "route", "add", "blackhole", "default", "table", "100")
-    dexec(spine, "ip", "rule", "add", "pref", "100", "table", "100")
+    """Spine keeps links up but every packet leaving it is dropped.
+
+    All interfaces are silenced in ONE command so the failure is instantaneous.
+    (Lesson learned: one docker exec per interface took ~100 ms each, so the
+    interface carrying the test traffic was silenced last, after the neighbors
+    had almost detected the failure - which hid most of the outage.)
+    """
+    cmds = "; ".join(f"tc qdisc add dev {l['ifname']} root netem loss 100%"
+                     for l in BY_NAME[spine]["links"])
+    dexec(spine, "sh", "-c", cmds)
 
 
 def silent_restore(spine):
-    dexec(spine, "ip", "rule", "del", "pref", "100", check=False)
-    dexec(spine, "ip", "route", "flush", "table", "100", check=False)
+    cmds = "; ".join(f"tc qdisc del dev {l['ifname']} root" for l in BY_NAME[spine]["links"])
+    dexec(spine, "sh", "-c", cmds, check=False)
 
 
-def measure(fail, restore, duration):
-    """Ping at 100/s, inject the failure after 2 s, return (sent, received, outage_ms)."""
+def measure(failure, duration=16):
+    """Ping at 100/s, find the flow's path, fail it, return the result row values."""
     count = int(duration / INTERVAL)
     ping = subprocess.Popen(
         ["docker", "exec", container(SRC["name"]), "ping", "-q", "-c", str(count),
          "-i", str(INTERVAL), "-W", "1", DST_IP],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    time.sleep(2)
-    fail()
+    time.sleep(1)
+    fwd = flow_path(SRC_LEAF)    # request path:  src leaf -> spine
+    rev = flow_path(DST_LEAF)    # reply path:    dst leaf -> spine
+    if failure == "link":
+        dexec(SRC_LEAF["name"], "ip", "link", "set", fwd["ifname"], "down")
+        restore = lambda: dexec(SRC_LEAF["name"], "ip", "link", "set", fwd["ifname"], "up")
+    else:
+        silent_failure(fwd["peer"])
+        restore = lambda: silent_restore(fwd["peer"])
     out, _ = ping.communicate()
     restore()
     m = re.search(r"(\d+) packets transmitted, (\d+) received", out)
     if not m:
         raise SystemExit(f"could not parse ping output:\n{out}")
     sent, received = int(m.group(1)), int(m.group(2))
-    return sent, received, round((sent - received) * INTERVAL * 1000)
+    return sent, received, round((sent - received) * INTERVAL * 1000), fwd["peer"], rev["peer"]
 
 
 def main():
@@ -151,20 +179,12 @@ def main():
             set_bfd(bfd)
             wait_healthy(bfd)
             for run in range(1, args.runs + 1):
-                uplink = active_uplink()
-                spine = uplink["peer"]
-                if failure == "link":
-                    fail = lambda: dexec(SRC_LEAF["name"], "ip", "link", "set", uplink["ifname"], "down")
-                    restore = lambda: dexec(SRC_LEAF["name"], "ip", "link", "set", uplink["ifname"], "up")
-                else:
-                    fail = lambda: silent_failure(spine)
-                    restore = lambda: silent_restore(spine)
-                sent, received, outage = measure(fail, restore, duration=16)
+                sent, received, outage, spine, rev = measure(failure)
                 rows.append({"failure": failure, "bfd": "on" if bfd else "off", "run": run,
-                             "failed_spine": spine, "sent": sent, "received": received,
-                             "outage_ms": outage})
-                print(f"{failure:<6} BFD {'on ' if bfd else 'off'} run {run}: "
-                      f"failed path via {spine}, lost {sent - received} pkts -> {outage} ms")
+                             "failed_spine": spine, "reply_spine": rev, "sent": sent,
+                             "received": received, "outage_ms": outage})
+                print(f"{failure:<6} BFD {'on ' if bfd else 'off'} run {run}: failed request path "
+                      f"via {spine} (replies via {rev}), lost {sent - received} pkts -> {outage} ms")
                 wait_healthy(bfd)
 
     set_bfd(INTENT["fabric"]["bfd"]["enabled"])  # back to the intended design

@@ -2,4 +2,6 @@
 clab-*/
 .*.clab.yml.bak
 __pycache__/
+results/telemetry.jsonl
+models/
 .pytest_cache/
