@@ -1,0 +1,4 @@
+failure,design,run,sent,received,outage_ms
+link,stp,1,7000,2745,42550
+link,stp,2,7000,2697,43030
+link,stp,3,7000,3746,32540
