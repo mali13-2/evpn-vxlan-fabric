@@ -1,0 +1,31 @@
+=== Failure TYPE (cross-validated by episode) ===
+              precision    recall  f1-score   support
+
+bgp_shutdown       0.65      0.72      0.69       220
+   link_down       0.71      0.58      0.64       200
+   link_flap       0.29      0.28      0.28       120
+      normal       0.77      0.88      0.82       600
+ packet_loss       0.19      0.12      0.14       181
+silent_spine       0.93      1.00      0.96        80
+
+    accuracy                           0.67      1401
+   macro avg       0.59      0.60      0.59      1401
+weighted avg       0.64      0.67      0.65      1401
+
+=== Failure LOCATION (failure rows only) ===
+              precision    recall  f1-score   support
+
+leaf1-spine1       0.53      0.67      0.59        60
+leaf1-spine2       0.82      0.74      0.78       160
+leaf2-spine1       0.81      0.44      0.57        80
+leaf2-spine2       1.00      1.00      1.00       100
+leaf3-spine1       0.42      0.67      0.52        60
+leaf3-spine2       0.54      0.59      0.56        61
+leaf4-spine1       0.85      0.75      0.79        80
+leaf4-spine2       0.76      0.78      0.77       120
+      spine1       1.00      1.00      1.00        40
+      spine2       1.00      1.00      1.00        40
+
+    accuracy                           0.75       801
+   macro avg       0.77      0.76      0.76       801
+weighted avg       0.78      0.75      0.76       801
