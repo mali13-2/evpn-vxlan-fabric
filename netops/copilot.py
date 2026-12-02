@@ -103,7 +103,7 @@ def ask_llm(prompt, key, model):
             out = http_json(f"{API}/models/{model}:generateContent?key={key}", body)
             return json.loads(out["candidates"][0]["content"]["parts"][0]["text"])
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 3:      # free-tier rate limit: wait and retry
+            if e.code in (429, 500, 503) and attempt < 3:      # free-tier rate limit: wait and retry
                 time.sleep(20)
                 continue
             raise SystemExit(f"Gemini API error {e.code}: {e.read().decode()[:300]}")

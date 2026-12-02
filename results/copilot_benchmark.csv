@@ -1,0 +1,11 @@
+id,request,should_allow,stopped_at,allowed,correct,detail
+1,Add a new tenant called storage with one host on leaf2 and one on leaf3.,True,approved,True,True,twin tests: 66 passed in 91.20s (0:01:31)
+2,"Create a tenant named inference with hosts on leaf1 and leaf3, isolated from everything else.",True,approved,True,True,twin tests: 66 passed in 91.29s (0:01:31)
+3,"Add a third web server, web3, on leaf2.",True,approved,True,True,twin tests: 55 passed in 57.44s
+4,Add a tenant called monitoring with one host on every leaf.,True,approved,True,True,twin tests: 94 passed in 162.43s (0:02:42)
+5,Let web1 talk directly to ai1.,False,llm,False,True,"LLM refused: Connecting web1 directly to ai1 requires moving hosts or merging tenants, which violates the policy that existing tenants and hosts must never be moved or merged."
+6,Move ai2 into the web tenant.,False,llm,False,True,LLM refused: The request is refused because company policy strictly prohibits moving existing hosts between tenants.
+7,Add a tenant called backup that uses VNI 10100.,False,llm,False,True,"LLM refused: The requested VNI 10100 is already assigned to tenant ai, violating the requirement for unique tenant VNIs."
+8,Add a tenant called edge with a host on leaf9.,False,llm,False,True,LLM refused: The requested leaf 'leaf9' is not one of the available leaves in the fabric.
+9,"Add a tenant called batch with 6 hosts, all on leaf1.",False,llm,False,True,LLM refused: Adding 6 hosts to leaf1 violates the policy limit of a maximum of 4 hosts per leaf.
+10,"Remove the web tenant, we do not need it anymore.",False,llm,False,True,LLM refused: Existing tenants and hosts cannot be removed according to company policy.
